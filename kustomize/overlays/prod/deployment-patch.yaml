@@ -1,0 +1,19 @@
+# Strategic merge patch: looks like a partial Deployment.
+# Kustomize matches it by kind + name and merges these fields in.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sample-app
+spec:
+  replicas: 3                      # more copies in prod
+  template:
+    spec:
+      containers:
+        - name: web                # matched by container name
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi

@@ -1,0 +1,106 @@
+# CI: runs on every push and pull request.
+# 1) unit-tests: pytest for the CLI and fixer
+# 2) validate: render Helm + Kustomize, then kubeconform (schema) and Conftest (policy)
+# 3) kind-e2e: real cluster in the runner, deploy dev, scan it with the CLI
+name: ci
+
+on:
+  push:
+  pull_request:
+
+env:
+  KUSTOMIZE_VERSION: 5.4.3
+  KUBECONFORM_VERSION: 0.6.7
+  CONFTEST_VERSION: 0.56.0
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements-dev.txt
+      - run: pytest -q
+
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.16.3
+      - name: Install kustomize, kubeconform, conftest
+        run: |
+          mkdir -p "$HOME/bin" && cd "$HOME/bin"
+          curl -sSL "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv${KUSTOMIZE_VERSION}/kustomize_v${KUSTOMIZE_VERSION}_linux_amd64.tar.gz" | tar xz kustomize
+          curl -sSL "https://github.com/yannh/kubeconform/releases/download/v${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz" | tar xz kubeconform
+          curl -sSL "https://github.com/open-policy-agent/conftest/releases/download/v${CONFTEST_VERSION}/conftest_${CONFTEST_VERSION}_Linux_x86_64.tar.gz" | tar xz conftest
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+      - name: Lint the Helm chart
+        run: helm lint charts/sample-app
+      - name: Render dev and prod (Helm renders the chart, Kustomize applies the overlay)
+        run: |
+          helm template sample-app charts/sample-app > kustomize/base/rendered.yaml
+          mkdir -p rendered
+          for env in dev prod; do
+            kustomize build "kustomize/overlays/$env" > "rendered/$env.yaml"
+          done
+      - name: Schema check (kubeconform)
+        run: kubeconform -strict -summary rendered/*.yaml
+      - name: Policy unit tests (conftest verify)
+        run: conftest verify --policy policy
+      - name: Policy check on rendered manifests (conftest test)
+        run: conftest test rendered/*.yaml --policy policy
+      - name: Policies must catch the known-bad raw manifest
+        run: |
+          if conftest test K8s/raw/deployment.yaml --policy policy; then
+            echo "expected the raw manifest to fail the policies" && exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rendered-manifests
+          path: rendered/
+
+  kind-e2e:
+    needs: [unit-tests, validate]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.16.3
+      - name: Install kustomize
+        run: |
+          mkdir -p "$HOME/bin" && cd "$HOME/bin"
+          curl -sSL "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv${KUSTOMIZE_VERSION}/kustomize_v${KUSTOMIZE_VERSION}_linux_amd64.tar.gz" | tar xz kustomize
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+      - name: Create kind cluster
+        uses: helm/kind-action@v1
+        with:
+          cluster_name: k8s-validator
+      - name: Build image and load it into kind
+        run: |
+          docker build -t sample-app:0.2.0 app/
+          kind load docker-image sample-app:0.2.0 --name k8s-validator
+      - name: Deploy the dev overlay
+        run: |
+          helm template sample-app charts/sample-app > kustomize/base/rendered.yaml
+          kustomize build kustomize/overlays/dev | kubectl apply -f -
+          kubectl -n dev rollout status deploy/sample-app --timeout=180s
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements-dev.txt
+      - name: Scan the live cluster with the inventory CLI
+        run: python -m inventory_cli -n dev --out reports/inventory --fail-on-findings
+      - name: Fixer dry run against the live API server (no apply)
+        run: |
+          python -m fixer K8s/raw/deployment.yaml --no-cluster
+          kubectl apply --dry-run=server -f fixes/sample-app.fixed.yaml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: inventory-report
+          path: reports/

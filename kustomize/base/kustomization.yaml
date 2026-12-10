@@ -1,0 +1,10 @@
+# Base: the Helm chart, already rendered to plain YAML by Helm.
+# Make rendered.yaml first (it is generated, so it's not committed):
+#   helm template sample-app charts/sample-app > kustomize/base/rendered.yaml
+# Then build an overlay:
+#   kubectl kustomize kustomize/overlays/dev
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - rendered.yaml                  # output of helm template

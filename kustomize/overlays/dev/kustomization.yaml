@@ -1,0 +1,18 @@
+# Dev overlay: base + smaller settings, in the "dev" namespace.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: dev                     # put every object in the dev namespace
+
+resources:
+  - namespace.yaml                 # create the dev namespace
+  - ../../base                     # the rendered Helm chart
+
+patches:
+  - target:
+      kind: Deployment
+      name: sample-app
+    patch: |-                      # JSON patch: change exactly one field
+      - op: replace
+        path: /spec/replicas
+        value: 1                   # dev only needs 1 Pod

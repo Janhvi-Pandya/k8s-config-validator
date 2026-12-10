@@ -1,0 +1,7 @@
+__pycache__/
+.pytest_cache/
+.venv/
+rendered/
+reports/
+fixes/
+kustomize/base/rendered.yaml

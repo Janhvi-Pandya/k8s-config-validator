@@ -1,0 +1,13 @@
+apiVersion: v1               # note type: a basic (core) Kubernetes object...
+kind: Service                # ...a receptionist
+
+metadata:
+  name: sample-app           # the receptionist's name; other apps can call "sample-app" by name
+
+spec:
+  type: ClusterIP            # this number only works inside the building (inside the cluster)
+  selector:
+    app: sample-app          # forward calls to anyone wearing the "sample-app" shirt
+  ports:
+    - port: 80               # customers call extension 80
+      targetPort: 5000       # receptionist forwards to desk 5000, where the app is listening

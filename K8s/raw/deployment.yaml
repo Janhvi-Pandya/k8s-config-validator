@@ -1,0 +1,22 @@
+apiVersion: apps/v1          # note type...
+kind: Deployment             # ...a staffing order
+
+metadata:
+  name: sample-app           # name of this order
+
+spec:
+  replicas: 2                # always keep 2 workers
+  selector:
+    matchLabels:
+      app: sample-app        # count anyone wearing the "sample-app" shirt
+
+  template:                  # when you hire a new worker:
+    metadata:
+      labels:
+        app: sample-app      #   give them the "sample-app" shirt
+    spec:
+      containers:
+        - name: web
+          image: sample-app:0.1.0     #   their job: run this image
+          ports:
+            - containerPort: 5000     #   they work at desk 5000
